@@ -1,0 +1,348 @@
+-- TP BAT ANTI-DESYNC | Solo Candado - Sin Menú
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+local State = {
+	tpBatEnabled = false,
+	_tpBatHittingCooldown = false,
+	_tpBatHRP = nil,
+	_tpBatH = nil,
+	hitboxFollowerEnabled = false,
+	autoBatToggled = false,
+	_hitboxFollower = {
+		enabled = false,
+		conn = nil,
+		pausedByBatAim = false,
+		LOCK_RANGE = 150,
+		start = function() end,
+		stop = function() end,
+	}
+}
+
+State._tpBatGetTool = function()
+	local char = LP.Character
+	if not char then return nil end
+
+	local bat = char:FindFirstChild("Bat")
+	if bat then return bat end
+
+	local backpack = LP:FindFirstChild("Backpack")
+	if backpack then
+		bat = backpack:FindFirstChild("Bat")
+		if bat then
+			bat.Parent = char
+			return bat
+		end
+	end
+	return nil
+end
+
+State._tpBatTryHit = function()
+	if State._tpBatHittingCooldown then return end
+	State._tpBatHittingCooldown = true
+
+	pcall(function()
+		local bat = State._tpBatGetTool()
+		if bat then
+			bat:Activate()
+			local remoteEvent = bat:FindFirstChildWhichIsA("RemoteEvent")
+			if remoteEvent then
+				remoteEvent:FireServer()
+			end
+			local remoteFunction = bat:FindFirstChildWhichIsA("RemoteFunction")
+			if remoteFunction then
+				pcall(function()
+					remoteFunction:InvokeServer()
+				end)
+			end
+		end
+	end)
+
+	task.delay(0.08, function()
+		State._tpBatHittingCooldown = false
+	end)
+end
+
+State._tpBatClosest = function()
+	if not State._tpBatHRP then return nil, math.huge end
+
+	local closest, closestDistance = nil, math.huge
+	for _, player in pairs(Players:GetPlayers()) do
+		if player ~= LP and player.Character then
+			local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+			if targetRoot then
+				local distance = (State._tpBatHRP.Position - targetRoot.Position).Magnitude
+				if distance < closestDistance then
+					closestDistance = distance
+					closest = player
+				end
+			end
+		end
+	end
+	return closest, closestDistance
+end
+
+State._setTPBatEnabled = function(on)
+	State.tpBatEnabled = on == true
+	if State._hitboxFollower then
+		if State.tpBatEnabled then
+			if State.hitboxFollowerEnabled then
+				State._hitboxFollower.stop()
+			end
+		elseif State.hitboxFollowerEnabled and not State.autoBatToggled then
+			State._hitboxFollower.start()
+		end
+	end
+end
+
+RunService.Heartbeat:Connect(function()
+	if not State.tpBatEnabled then return end
+
+	if not State._tpBatH or not State._tpBatHRP
+		or not State._tpBatH.Parent or not State._tpBatHRP.Parent then
+
+		local char = LP.Character
+		if char then
+			State._tpBatH = char:FindFirstChildOfClass("Humanoid")
+			State._tpBatHRP = char:FindFirstChild("HumanoidRootPart")
+		end
+		if not State._tpBatH or not State._tpBatHRP then return end
+	end
+
+	local target = State._tpBatClosest()
+
+	if target and target.Character then
+		local targetRoot = target.Character:FindFirstChild("HumanoidRootPart")
+		if targetRoot then
+			if sethiddenproperty then
+				pcall(function()
+					sethiddenproperty(State._tpBatHRP, "PhysicsRepRootPart", targetRoot)
+				end)
+			end
+
+			local targetPosition = targetRoot.Position + Vector3.new(0, 0.9, 0)
+			if (State._tpBatHRP.Position - targetPosition).Magnitude > 5 then
+				State._tpBatHRP.CFrame = CFrame.new(targetPosition)
+			end
+
+			local camera = workspace.CurrentCamera
+			if camera then
+				camera.CFrame = CFrame.new(camera.CFrame.Position, targetRoot.Position)
+			end
+			State._tpBatTryHit()
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not State.tpBatEnabled then return end
+	if not State._tpBatH or not State._tpBatHRP then return end
+	if not State._tpBatH.Parent or not State._tpBatHRP.Parent then return end
+
+	local target = State._tpBatClosest()
+	if target and target.Character then
+		local targetRoot = target.Character:FindFirstChild("HumanoidRootPart")
+		if targetRoot then
+			local camera = workspace.CurrentCamera
+			if camera then
+				camera.CFrame = CFrame.new(camera.CFrame.Position, targetRoot.Position)
+			end
+			State._tpBatTryHit()
+		end
+	end
+end)
+
+LP.CharacterAdded:Connect(function(character)
+	task.wait(0.2)
+	State._tpBatH = character:FindFirstChildOfClass("Humanoid")
+	State._tpBatHRP = character:FindFirstChild("HumanoidRootPart")
+end)
+
+if LP.Character then
+	task.spawn(function()
+		task.wait(0.2)
+		State._tpBatH = LP.Character:FindFirstChildOfClass("Humanoid")
+		State._tpBatHRP = LP.Character:FindFirstChild("HumanoidRootPart")
+	end)
+end
+
+--==================================================
+-- GUI - BOTÓN PRINCIPAL
+--==================================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "TPBatGui"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 100
+gui.Parent = game:GetService("CoreGui")
+
+local btn = Instance.new("TextButton")
+btn.Name = "Btn_TPBat"
+btn.Size = UDim2.new(0, 60, 0, 60)
+btn.Position = UDim2.new(1, -80, 0, 300)
+btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+btn.Text = "ANTI\nDESYNC"
+btn.TextColor3 = Color3.fromRGB(180, 40, 255)
+btn.TextScaled = false
+btn.TextSize = 11
+btn.Font = Enum.Font.GothamBold
+btn.TextWrapped = true
+btn.LineHeight = 1.2
+btn.BorderSizePixel = 0
+btn.AutoButtonColor = false
+btn.ZIndex = 100
+btn.Parent = gui
+
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke")
+stroke.Name = "RedOuterStroke"
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Color = Color3.fromRGB(0, 0, 0)
+stroke.Thickness = 1.1
+stroke.Transparency = 0.15
+stroke.LineJoinMode = Enum.LineJoinMode.Round
+stroke.Parent = btn
+
+--==================================================
+-- BOTÓN DE CANDADO SIMPLE
+--==================================================
+
+local lockButton = Instance.new("TextButton")
+lockButton.Name = "LockButton"
+lockButton.Size = UDim2.new(0, 28, 0, 28)
+lockButton.Position = UDim2.new(1, -115, 0, 300)
+lockButton.BackgroundColor3 = Color3.fromRGB(8, 8, 8)
+lockButton.Text = "🔒"
+lockButton.TextColor3 = Color3.fromRGB(255, 50, 50)
+lockButton.TextSize = 16
+lockButton.Font = Enum.Font.GothamBold
+lockButton.BorderSizePixel = 0
+lockButton.ZIndex = 101
+lockButton.Parent = gui
+
+local lockCorner = Instance.new("UICorner")
+lockCorner.CornerRadius = UDim.new(0, 8)
+lockCorner.Parent = lockButton
+
+local lockStroke = Instance.new("UIStroke")
+lockStroke.Color = Color3.fromRGB(255, 50, 50)
+lockStroke.Thickness = 1.5
+lockStroke.Parent = lockButton
+
+-- true = Cerrado/Bloqueado (no se mueve) | false = Abierto/Desbloqueado (sí se mueve)
+local isLocked = true
+
+local function updateLockVisual()
+	if isLocked then
+		lockButton.Text = "🔒"
+		lockButton.TextColor3 = Color3.fromRGB(255, 50, 50)
+		lockStroke.Color = Color3.fromRGB(255, 50, 50)
+	else
+		lockButton.Text = "🔓"
+		lockButton.TextColor3 = Color3.fromRGB(50, 255, 50)
+		lockStroke.Color = Color3.fromRGB(50, 255, 50)
+	end
+end
+
+-- Toggle del candado
+lockButton.Activated:Connect(function()
+	isLocked = not isLocked
+	updateLockVisual()
+end)
+
+--==================================================
+-- ARRASTRE (CONTROLADO SOLO POR EL CANDADO)
+--==================================================
+
+local dragging = false
+local dragStart
+local startPos
+local dragInput
+local moved = false
+
+btn.InputBegan:Connect(function(input)
+	-- SI ESTÁ BLOQUEADO, NO SE MUEVE. PUNTO.
+	if isLocked then return end
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+
+		dragging = true
+		moved = false
+		dragStart = input.Position
+		startPos = btn.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+btn.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if isLocked then return end
+	if not dragging then return end
+
+	if input == dragInput
+		or input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+
+		local delta = input.Position - dragStart
+
+		if math.abs(delta.X) > 5 or math.abs(delta.Y) > 5 then
+			moved = true
+		end
+
+		btn.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+		
+		-- Mover candado junto al botón
+		lockButton.Position = UDim2.new(
+			btn.Position.X.Scale,
+			btn.Position.X.Offset - 35,
+			btn.Position.Y.Scale,
+			btn.Position.Y.Offset
+		)
+	end
+end)
+
+--==================================================
+-- TOGGLE TP BAT
+--==================================================
+
+local isOn = false
+
+btn.Activated:Connect(function()
+	if moved then
+		moved = false
+		return
+	end
+
+	isOn = not isOn
+	State._setTPBatEnabled(isOn)
+
+	if isOn then
+		btn.BackgroundColor3 = Color3.fromRGB(95, 0, 150)
+		btn.TextColor3 = Color3.fromRGB(255, 220, 255)
+	else
+		btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		btn.TextColor3 = Color3.fromRGB(180, 40, 255)
+	end
+end)
+
+print("✅ TP Bat con Candado cargado")
